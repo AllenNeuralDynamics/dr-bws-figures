@@ -225,6 +225,7 @@ def _(np, pl, plt, wilcoxon):
                 )
 
     def plot(trials: pl.DataFrame, late_autorewards: bool | None = None):
+        rng = np.random.default_rng(0)
         trials_df = trials.clone()
         fig, axes = plt.subplots(1, 2, figsize=(2.4, 2), sharey=True)
         transition_stats_rows = []
@@ -410,8 +411,8 @@ def _(np, pl, plt, wilcoxon):
                     ys = y[~np.isnan(y[:, i]), i]
                     # all nans at i=0 will raise a warning
                     lower[i], upper[i] = np.percentile(
-                        [np.nanmean(np.random.choice(ys, size=ys.size, replace=True)) for _ in range(1000)],
-                        (5, 95),
+                        [np.nanmean(rng.choice(ys, size=ys.size, replace=True)) for _ in range(1000)],
+                        (2.5, 97.5),  # 95% bootstrap CI of the mean across mice
                     )
                 ax.fill_between(
                     pre_x,
@@ -451,6 +452,7 @@ def _(np, pl, plt, wilcoxon):
         )
 
     def plot_combined(transition_data):
+        rng = np.random.default_rng(0)
         fig, ax = plt.subplots(figsize=(1.65, 2))
         preTrials = postTrials = 15
         x = np.arange(-preTrials, postTrials + 1)
@@ -472,8 +474,8 @@ def _(np, pl, plt, wilcoxon):
                 ys = y[~np.isnan(y[:, i]), i]
                 if len(ys):
                     lower[i], upper[i] = np.percentile(
-                        [np.nanmean(np.random.choice(ys, size=ys.size, replace=True)) for _ in range(1000)],
-                        (5, 95),
+                        [np.nanmean(rng.choice(ys, size=ys.size, replace=True)) for _ in range(1000)],
+                        (2.5, 97.5),  # 95% bootstrap CI of the mean across mice
                     )
             ax.fill_between(
                 pre_x,

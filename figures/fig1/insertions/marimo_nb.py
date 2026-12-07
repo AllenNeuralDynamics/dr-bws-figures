@@ -133,6 +133,9 @@ def _(
         session_ids = get_session_ids_from_github(session_type)
         return (
             get_lf("electrodes")
+            # Select only needed columns: the NWB `group` column holds HDF5
+            # object references, which lazynwb cannot read over S3.
+            .select("session_id", "group_name", "channel", "structure", "x", "y", "z")
             .filter(
                 pl.col("session_id").is_in(session_ids),
                 ~pl.col("structure").is_in(["out of brain", "undefined", "root"]),
@@ -569,7 +572,7 @@ def _(load_electrodes):
 
 
 @app.cell
-def _(electrodes_df):
+def _(Path, electrodes_df, on_codeocean, pl):
     _subject_count = electrodes_df["session_id"].str.split("_").list.get(0).n_unique()
     _session_count = electrodes_df["session_id"].n_unique()
     _insertion_count = electrodes_df.unique(["session_id", "group_name"]).height
@@ -577,6 +580,26 @@ def _(electrodes_df):
     print(f"n sessions: {_session_count}")
     print(f"n insertions: {_insertion_count}")
     print(f"n electrodes: {electrodes_df.height}")
+    _stats_dir = (
+        Path("/root/capsule/results") if on_codeocean() else Path(__file__).resolve().parent
+    )
+    pl.DataFrame(
+        {
+            "n_subjects": [_subject_count],
+            "n_sessions": [_session_count],
+            "n_insertions": [_insertion_count],
+            "median_insertions_per_session": [
+                electrodes_df.unique(["session_id", "group_name"])
+                .group_by("session_id").len()["len"].median()
+            ],
+            "min_insertions_per_session": [
+                electrodes_df.unique(["session_id", "group_name"]).group_by("session_id").len()["len"].min()
+            ],
+            "max_insertions_per_session": [
+                electrodes_df.unique(["session_id", "group_name"]).group_by("session_id").len()["len"].max()
+            ],
+        }
+    ).write_csv(_stats_dir / "insertions-stats.csv")
     return
 
 

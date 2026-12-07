@@ -195,6 +195,24 @@ def _():
     context_backgrounds = {"vis": "#E6E7E8", "aud": "white"}
     figure_kwargs = {"figsize": (1.75, 2)}
 
+    def add_bootstrap_ci(summary, subject_data, value_col, group_cols, n_boot=10_000, seed=0):
+        """Add 95% bootstrap CI (percentile method) of the across-mouse median."""
+        import numpy as _np
+        import polars as _pl
+
+        rng = _np.random.default_rng(seed)
+        rows = []
+        for keys, group in subject_data.group_by(group_cols, maintain_order=True):
+            values = group[value_col].drop_nulls().drop_nans().to_numpy()
+            if values.size == 0:
+                lower = upper = _np.nan
+            else:
+                samples = rng.choice(values, size=(n_boot, values.size), replace=True)
+                lower, upper = _np.percentile(_np.median(samples, axis=1), (2.5, 97.5))
+            rows.append(dict(zip(group_cols, keys)) | {"ci_lower": lower, "ci_upper": upper})
+        ci = _pl.DataFrame(rows).cast({c: subject_data.schema[c] for c in group_cols})
+        return summary.join(ci, on=group_cols, how="left").sort(group_cols[::-1])
+
     def format_ax(ax, data, targets):
         block_modalities = (
             data.select("block_index", "rewarded_modality")
@@ -235,11 +253,12 @@ def _():
         ax.tick_params(direction="out", top=False, right=False, labelsize=8)
         # if len(targets) == 2:
         #     ax.legend(frameon=False)
-    return colors, figure_kwargs, format_ax, stimulus_labels
+    return add_bootstrap_ci, colors, figure_kwargs, format_ax, stimulus_labels
 
 
 @app.cell
 def _(
+    add_bootstrap_ci,
     colors,
     error_bars,
     figure_kwargs,
@@ -274,6 +293,9 @@ def _(
             pl.len().alias("n_subjects"),
         )
         .sort("target", "block_index")
+    )
+    _summary = add_bootstrap_ci(
+        _summary, _subject_data, "response_rate", ["block_index", "target"]
     )
 
     if error_bars not in {"none", "sem", "ci95"}:
@@ -315,13 +337,16 @@ def _(
         )
 
         if error_bars != "none":
-            _sem = _target_summary["std"].to_numpy() / np.sqrt(
-                _target_summary["n_subjects"].to_numpy()
-            )
             if error_bars == "ci95":
-                _sem = 1.96 * _sem
-            _lower = np.clip(_median - _sem, 0, 1)
-            _upper = np.clip(_median + _sem, 0, 1)
+                # 95% bootstrap CI of the across-mouse median
+                _lower = _target_summary["ci_lower"].to_numpy()
+                _upper = _target_summary["ci_upper"].to_numpy()
+            else:
+                _sem = _target_summary["std"].to_numpy() / np.sqrt(
+                    _target_summary["n_subjects"].to_numpy()
+                )
+                _lower = np.clip(_median - _sem, 0, 1)
+                _upper = np.clip(_median + _sem, 0, 1)
             _ax.errorbar(
                 _x,
                 _median,
@@ -343,6 +368,14 @@ def _(
         yticks=(0, 0.5, 1.0),
     )
     _fig.tight_layout()
+    _summary.join(
+        _subject_data.group_by("target").agg(pl.col("subject_id").n_unique().alias("n_subjects_total")),
+        on="target",
+    ).with_columns(
+        pl.lit(
+            target_response_rate.filter(pl.col("is_first_block_aud") == first_block_aud)["session_id"].n_unique()
+        ).alias("n_sessions_total")
+    ).write_csv(results_dir / "response-probability-stats.csv")
     _fig.savefig(results_dir / "response-probability.svg")
     _fig.savefig(results_dir / "response-probability.png", transparent=True, dpi=450)
     _fig
@@ -350,6 +383,7 @@ def _(
 
 @app.cell
 def _(
+    add_bootstrap_ci,
     error_bars,
     figure_kwargs,
     first_block_aud,
@@ -380,6 +414,9 @@ def _(
             pl.len().alias("n_subjects"),
         )
         .sort("target", "block_index")
+    )
+    _summary = add_bootstrap_ci(
+        _summary, _subject_data, "signed_cross_modality_dprime", ["block_index", "target"]
     )
 
     if error_bars not in {"none", "sem", "ci95"}:
@@ -415,11 +452,14 @@ def _(
     )
 
     if error_bars != "none":
-        _sem = _summary["std"].to_numpy() / np.sqrt(_summary["n_subjects"].to_numpy())
         if error_bars == "ci95":
-            _sem = 1.96 * _sem
-        _lower = _median - _sem
-        _upper = _median + _sem
+            # 95% bootstrap CI of the across-mouse median
+            _lower = _summary["ci_lower"].to_numpy()
+            _upper = _summary["ci_upper"].to_numpy()
+        else:
+            _sem = _summary["std"].to_numpy() / np.sqrt(_summary["n_subjects"].to_numpy())
+            _lower = _median - _sem
+            _upper = _median + _sem
         _ax.errorbar(
             _x,
             _median,
@@ -446,6 +486,7 @@ def _(
 
 @app.cell
 def _(
+    add_bootstrap_ci,
     colors,
     error_bars,
     figure_kwargs,
@@ -487,6 +528,9 @@ def _(
         )
         .sort("modality", "block_index")
     )
+    _summary = add_bootstrap_ci(
+        _summary, _subject_data, "dprime", ["block_index", "modality"]
+    )
 
     if error_bars not in {"none", "sem", "ci95"}:
         raise ValueError("error_bars must be one of: 'none', 'sem', or 'ci95'")
@@ -527,13 +571,16 @@ def _(
         )
 
         if error_bars != "none":
-            _sem = _target_summary["std"].to_numpy() / np.sqrt(
-                _target_summary["n_subjects"].to_numpy()
-            )
             if error_bars == "ci95":
-                _sem = 1.96 * _sem
-            _lower = _median - _sem
-            _upper = _median + _sem
+                # 95% bootstrap CI of the across-mouse median
+                _lower = _target_summary["ci_lower"].to_numpy()
+                _upper = _target_summary["ci_upper"].to_numpy()
+            else:
+                _sem = _target_summary["std"].to_numpy() / np.sqrt(
+                    _target_summary["n_subjects"].to_numpy()
+                )
+                _lower = _median - _sem
+                _upper = _median + _sem
             _ax.errorbar(
                 _x,
                 _median,
