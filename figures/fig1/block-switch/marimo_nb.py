@@ -256,8 +256,13 @@ def _(np, pl, plt, wilcoxon):
                     targetStim = np.array(d["is_vis_target"] | d["is_aud_target"])
                     autoReward = np.array(d["is_reward_scheduled"])
                     for blockInd in np.unique(trialBlock):  # range(1,6):
-                        rewStim = trialStim[(trialBlock == blockInd) & goStim][0]
-                        nonRewStim = trialStim[(trialBlock == blockInd) & nogoStim & targetStim][0]
+                        rewStims = trialStim[(trialBlock == blockInd) & goStim]
+                        nonRewStims = trialStim[(trialBlock == blockInd) & nogoStim & targetStim]
+                        if rewStims.size == 0 or nonRewStims.size == 0:
+                            # truncated block (only occurs without the behavior filter)
+                            continue
+                        rewStim = rewStims[0]
+                        nonRewStim = nonRewStims[0]
                         if (
                             blockInd > 0
                         ):  # and rewStim == blockRewardStim: #! blockRewardStim is defined in the previous cell
@@ -649,6 +654,49 @@ def _(plot, plot_combined, plot_individual_transition, results_dir, trials):
     individual_transition_data.write_csv(
         results_dir / "block-switch-individual-mice.csv"
     )
+    return (save_kwargs,)
+
+
+@app.cell
+def _(
+    get_lf,
+    pl,
+    plot,
+    plot_combined,
+    plot_individual_transition,
+    plt,
+    results_dir,
+    save_kwargs,
+):
+    # Extra populations without the standard behavior filter:
+    # standard production (brainwide) mice and context-naive mice.
+    for _population, _session_type in {
+        "brainwide-no-behavior-filter": "brainwide",
+        "naive-no-behavior-filter": "naive",
+    }.items():
+        _out_dir = results_dir / _population
+        _out_dir.mkdir(exist_ok=True)
+        _trials = (
+            get_lf("trials", session_type=_session_type, with_behavior_filter=False)
+            .filter(
+                # don't use trials with autorewards after consecutive misses
+                ~(pl.col("is_reward_scheduled") & pl.col("trial_index_in_block").gt(14)),
+            )
+            .collect()
+        )
+        _fig, _stats, _data, _individual = plot(_trials)
+        _stats.write_csv(_out_dir / "block-switch-stats.csv")
+        _individual.write_csv(_out_dir / "block-switch-individual-mice.csv")
+        for _stem, _f in (
+            ("block-switch", _fig),
+            ("block-switch-combined", plot_combined(_data)),
+            ("block-switch-individual-mice", plot_individual_transition(_data)),
+        ):
+            _f.savefig(_out_dir / f"{_stem}.svg", **save_kwargs)
+            _f.savefig(_out_dir / f"{_stem}.png", dpi=300, transparent=True, **save_kwargs)
+            plt.close(_f)
+    return
+
 
 if __name__ == "__main__":
     app.run()

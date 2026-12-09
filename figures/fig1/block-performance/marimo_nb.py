@@ -606,7 +606,149 @@ def _(
 
 
 @app.cell
-def _():
+def _(get_lf, pl):
+    # Extra populations without the standard behavior filter:
+    # standard production (brainwide) mice and context-naive mice.
+    populations = {
+        "brainwide-no-behavior-filter": "brainwide",
+        "naive-no-behavior-filter": "naive",
+    }
+    population_response_rate = {}
+    for _name, _session_type in populations.items():
+        _perf = get_lf(
+            "performance", session_type=_session_type, with_behavior_filter=False
+        ).collect()
+        # Define first-block modality from the data (keywords aren't available for all session types).
+        _first_block = (
+            _perf.sort("block_index")
+            .group_by("session_id")
+            .agg(pl.col("rewarded_modality").first().alias("first_block_modality"))
+        )
+        population_response_rate[_name] = (
+            _perf.join(_first_block, on="session_id")
+            .unpivot(
+                on=[
+                    "vis_target_response_rate",
+                    "vis_nontarget_response_rate",
+                    "aud_target_response_rate",
+                    "aud_nontarget_response_rate",
+                ],
+                value_name="response_rate",
+                variable_name="stimulus",
+                index=[
+                    "subject_id",
+                    "session_id",
+                    "block_index",
+                    "rewarded_modality",
+                    "first_block_modality",
+                ],
+            )
+            .with_columns(pl.col("stimulus").str.strip_suffix("_response_rate"))  # e.g. "vis_target"
+            .sort("session_id", "block_index")
+        )
+    return (population_response_rate,)
+
+
+@app.cell
+def _(
+    add_bootstrap_ci,
+    colors,
+    figure_kwargs,
+    format_ax,
+    np,
+    pl,
+    plt,
+    population_response_rate,
+    results_dir,
+    stimulus_labels,
+):
+    # One plot per (modality, first-block context): the modality's target (+) is drawn in
+    # its stimulus color, the same modality's non-target (-) in grey.
+    nontarget_color = "#A0A0A0"
+    _meanlinewidth = 0.8
+    _stats = []
+    for _population, _data in population_response_rate.items():
+        _out_dir = results_dir / _population
+        _out_dir.mkdir(exist_ok=True)
+        for _first in ("vis", "aud"):
+            _subject_data = (
+                _data.filter(pl.col("first_block_modality") == _first)
+                .group_by("subject_id", "block_index", "rewarded_modality", "stimulus")
+                .agg(pl.col("response_rate").median())
+                .sort("subject_id", "stimulus", "block_index")
+            )
+            _summary = (
+                _subject_data.group_by("block_index", "stimulus")
+                .agg(
+                    pl.col("response_rate").median().alias("median"),
+                    pl.len().alias("n_subjects"),
+                )
+                .sort("stimulus", "block_index")
+            )
+            _summary = add_bootstrap_ci(
+                _summary, _subject_data, "response_rate", ["block_index", "stimulus"]
+            )
+            _n_sessions = _data.filter(pl.col("first_block_modality") == _first)["session_id"].n_unique()
+            _stats.append(
+                _summary.with_columns(
+                    population=pl.lit(_population),
+                    first_block_modality=pl.lit(_first),
+                    n_subjects_total=pl.lit(_subject_data["subject_id"].n_unique()),
+                    n_sessions_total=pl.lit(_n_sessions),
+                )
+            )
+            for _modality in ("vis", "aud"):
+                _fig, _ax = plt.subplots(**figure_kwargs)
+                # draw grey non-target first so the target is on top
+                for _is_target in (False, True):
+                    _stim = f"{_modality}_{'target' if _is_target else 'nontarget'}"
+                    _color = colors[_modality] if _is_target else nontarget_color
+                    _z = 10 if _is_target else 0
+                    for _trace in _subject_data.filter(pl.col("stimulus") == _stim).partition_by(
+                        "subject_id", as_dict=False
+                    ):
+                        _ax.plot(
+                            _trace["block_index"].to_numpy(),
+                            _trace["response_rate"].to_numpy(),
+                            color=_color,
+                            linewidth=0.05,
+                            zorder=1 + _z,
+                            clip_on=False,
+                        )
+                    _ts = _summary.filter(pl.col("stimulus") == _stim)
+                    _x = _ts["block_index"].to_numpy()
+                    _median = _ts["median"].to_numpy()
+                    _ax.plot(
+                        _x,
+                        _median,
+                        color=_color,
+                        linewidth=_meanlinewidth,
+                        label=stimulus_labels[_modality] if _is_target else stimulus_labels[_modality][0] + "-",
+                        zorder=3 + _z,
+                        clip_on=False,
+                    )
+                    _ax.errorbar(
+                        _x,
+                        _median,
+                        yerr=np.vstack(
+                            (_median - _ts["ci_lower"].to_numpy(), _ts["ci_upper"].to_numpy() - _median)
+                        ),
+                        fmt="none",
+                        ecolor=_color,
+                        elinewidth=_meanlinewidth,
+                        capsize=0,
+                        zorder=2 + _z,
+                        clip_on=False,
+                    )
+                format_ax(_ax, _subject_data, ["vis", "aud"])
+                _ax.set(ylabel="Response probability", ylim=(0, 1.05), yticks=(0, 0.5, 1.0))
+                _fig.tight_layout()
+                _stem = f"response-probability-{_modality}-{_first}-first"
+                _fig.savefig(_out_dir / f"{_stem}.svg")
+                _fig.savefig(_out_dir / f"{_stem}.png", transparent=True, dpi=450)
+                plt.close(_fig)
+    for _population, _df in pl.concat(_stats).partition_by("population", as_dict=True).items():
+        _df.write_csv(results_dir / _population[0] / "response-probability-stats.csv")
     return
 
 

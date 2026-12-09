@@ -1,0 +1,27 @@
+subject_id,transition,stimulus,n_sessions,n_transitions,last_before,first_after,change
+831994,to_rewarded,rewarded target stim,4,20,0.75,0.7,-0.050000000000000044
+807082,to_rewarded,rewarded target stim,3,15,0.4,0.6,0.19999999999999996
+676909,to_rewarded,rewarded target stim,3,15,1.0,0.9333333333333333,-0.06666666666666665
+854390,to_rewarded,rewarded target stim,4,20,0.05,0.05,0.0
+795555,to_rewarded,rewarded target stim,4,20,0.25,0.1,-0.15
+834408,to_rewarded,rewarded target stim,4,20,0.85,0.7,-0.15000000000000002
+810752,to_rewarded,rewarded target stim,4,20,0.25,0.35,0.09999999999999998
+814666,to_rewarded,rewarded target stim,4,20,0.7,0.7,0.0
+836729,to_rewarded,rewarded target stim,2,10,0.0,0.0,0.0
+796847,to_rewarded,rewarded target stim,4,20,0.5,0.4,-0.09999999999999998
+798632,to_rewarded,rewarded target stim,4,20,0.5,0.55,0.050000000000000044
+796012,to_rewarded,rewarded target stim,4,20,0.95,0.9,-0.04999999999999993
+796848,to_rewarded,rewarded target stim,2,10,0.8,0.6,-0.20000000000000007
+796012,to_unrewarded,unrewarded target stim,4,20,1.0,1.0,0.0
+836729,to_unrewarded,unrewarded target stim,2,10,0.2,0.5,0.3
+798632,to_unrewarded,unrewarded target stim,4,20,0.85,0.95,0.09999999999999998
+676909,to_unrewarded,unrewarded target stim,3,15,1.0,1.0,0.0
+854390,to_unrewarded,unrewarded target stim,4,20,0.35,0.45,0.10000000000000003
+814666,to_unrewarded,unrewarded target stim,4,20,0.95,0.95,0.0
+795555,to_unrewarded,unrewarded target stim,4,20,0.3,0.5,0.2
+810752,to_unrewarded,unrewarded target stim,4,20,0.35,0.65,0.30000000000000004
+796848,to_unrewarded,unrewarded target stim,2,10,0.9,0.9,0.0
+807082,to_unrewarded,unrewarded target stim,3,15,1.0,1.0,0.0
+796847,to_unrewarded,unrewarded target stim,4,20,0.65,0.85,0.19999999999999996
+831994,to_unrewarded,unrewarded target stim,4,20,1.0,1.0,0.0
+834408,to_unrewarded,unrewarded target stim,4,20,0.85,0.9,0.050000000000000044
