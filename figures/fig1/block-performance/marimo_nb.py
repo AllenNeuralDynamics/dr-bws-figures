@@ -3,8 +3,10 @@
 #     "altair==6.2.2",
 #     "dr-datacube",
 #     "matplotlib",
+#     "npc_sessions==0.0.305",
 #     "marimo",
 #     "polars==1.43.2",
+#     "pyarrow<21",  # npc_sessions requires numpy<2
 # ]
 # requires-python = ">=3.11"
 #
@@ -52,6 +54,7 @@ def _():
     error_bars = "ci95"
     return (
         error_bars,
+        pathlib,
         first_block_aud,
         get_lf,
         get_session_ids_from_github,
@@ -606,18 +609,117 @@ def _(
 
 
 @app.cell
-def _(get_lf, pl):
+def _(get_session_ids_from_github, pathlib, pl, results_dir):
+    # Early-training population: the standard (brainwide) mice during their first
+    # sessions of stage 5, when they were first exposed to context switches.
+    # These training sessions have no NWB files and aren't in the datacube, so the
+    # trials and performance tables are generated from the raw task hdf5 files on S3
+    # with npc_sessions (the same code that generates the NWB tables in the datacube).
+    import datetime
+    import os
+
+    import npc_lims
+    import npc_sessions
+
+    n_early_sessions = 3  # first n stage 5 training sessions per mouse
+    # stage 5 variants that don't follow the standard task:
+    excluded_task_versions = "rewardOnly|nogo|noAR"
+    early_cache_dir = (
+        pathlib.Path(os.environ.get("XDG_CACHE_HOME", pathlib.Path.home() / ".cache"))
+        / "dr-bws-figures"
+        / f"early-stage5-npc_sessions-{npc_sessions.__version__}"
+    )
+
+    _subject_ids = sorted(
+        {
+            int(_id.split("_")[0])
+            for _id in get_session_ids_from_github("brainwide", with_behavior_filter=False)
+        }
+    )
+    _training_db = npc_lims.get_sessions_from_training_db()
+    _rows = []
+    for _subject_id in _subject_ids:
+        _sessions = sorted(
+            (
+                _r
+                for _r in _training_db.get(_subject_id, ())
+                if str(_r["task_version"]).startswith("stage 5")
+                and not any(_v in str(_r["task_version"]) for _v in excluded_task_versions.split("|"))
+                and str(_r.get("hab")) != "1"
+                and str(_r.get("ephys")) != "1"
+            ),
+            key=lambda _r: _r["start_time"],
+        )
+        for _idx, _r in enumerate(_sessions[:n_early_sessions]):
+            _start = datetime.datetime.fromisoformat(str(_r["start_time"]))
+            _rows.append(
+                {
+                    "subject_id": str(_subject_id),
+                    "session_id": f"{_subject_id}_{_start:%Y-%m-%d}",
+                    "stage_5_session_index": _idx,
+                    "start_time": str(_start),
+                    "rig_name": _r["rig_name"],
+                    "task_version": _r["task_version"],
+                    "hdf5_path": (
+                        npc_lims.DR_DATA_REPO
+                        / str(_subject_id)
+                        / f"DynamicRouting1_{_subject_id}_{_start:%Y%m%d_%H%M%S}.hdf5"
+                    ).as_posix(),
+                }
+            )
+    early_sessions = pl.DataFrame(_rows)
+
+    def _get_early_session_tables(row: dict) -> tuple[pl.DataFrame, pl.DataFrame]:
+        cache = {
+            name: early_cache_dir / f"{pathlib.PurePosixPath(row['hdf5_path']).stem}_{name}.parquet"
+            for name in ("trials", "performance")
+        }
+        if not all(p.exists() for p in cache.values()):
+            session = npc_sessions.DynamicRoutingSession(
+                npc_lims.DR_DATA_REPO / str(row["subject_id"]) / pathlib.PurePosixPath(row["hdf5_path"]).name,
+                is_sync=False,
+                is_ephys=False,
+                is_video=False,
+            )
+            early_cache_dir.mkdir(parents=True, exist_ok=True)
+            for name, table in (("trials", session.trials[:]), ("performance", session.performance[:])):
+                pl.from_pandas(table.reset_index()).with_columns(
+                    subject_id=pl.lit(row["subject_id"]),
+                    session_id=pl.lit(row["session_id"]),
+                    stage_5_session_index=pl.lit(row["stage_5_session_index"]),
+                ).write_parquet(cache[name])
+        return tuple(pl.read_parquet(p) for p in cache.values())
+
+    _tables = []
+    for _i, _row in enumerate(early_sessions.iter_rows(named=True)):
+        print(f"early-training session {_i + 1}/{len(early_sessions)}: {_row['session_id']}")
+        try:
+            _tables.append(_get_early_session_tables(_row))
+        except Exception as _exc:
+            print(f"  skipping {_row['session_id']}: {_exc!r}")
+    early_trials = pl.concat([_t for _t, _ in _tables], how="diagonal_relaxed")
+    early_performance = pl.concat([_p for _, _p in _tables], how="diagonal_relaxed")
+    early_sessions = early_sessions.filter(pl.col("session_id").is_in(early_trials["session_id"].unique().implode()))
+    (results_dir / "brainwide-early-stage5").mkdir(exist_ok=True)
+    early_sessions.write_csv(results_dir / "brainwide-early-stage5" / "sessions.csv")
+    return early_performance, early_sessions, early_trials
+
+
+@app.cell
+def _(early_performance, get_lf, pl):
     # Extra populations without the standard behavior filter:
-    # standard production (brainwide) mice and context-naive mice.
+    # standard production (brainwide) mice, context-naive mice, and the standard mice
+    # early in training (first stage 5 sessions, from npc_sessions).
     populations = {
-        "brainwide-no-behavior-filter": "brainwide",
-        "naive-no-behavior-filter": "naive",
+        "brainwide-no-behavior-filter": get_lf(
+            "performance", session_type="brainwide", with_behavior_filter=False
+        ),
+        "naive-no-behavior-filter": get_lf("performance", session_type="naive", with_behavior_filter=False),
+        "brainwide-early-stage5": early_performance.lazy(),
     }
     population_response_rate = {}
-    for _name, _session_type in populations.items():
-        _perf = get_lf(
-            "performance", session_type=_session_type, with_behavior_filter=False
-        ).collect()
+    for _name, _perf in populations.items():
+        _perf = _perf.collect()
         # Define first-block modality from the data (keywords aren't available for all session types).
         _first_block = (
             _perf.sort("block_index")
