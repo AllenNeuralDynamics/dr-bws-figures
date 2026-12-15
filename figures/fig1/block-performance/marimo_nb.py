@@ -102,7 +102,7 @@ def _(get_lf, pl, results_dir, sessions):
             ],
         )
         .with_columns(pl.col("target").str.split("_").list.first())
-        .sort("session_id", "is_first_block_aud", "block_index", "rewarded_modality")
+        .sort("session_id", "is_first_block_aud", "block_index", "rewarded_modality", "target")
         .collect()
     )
     target_response_rate.write_csv(results_dir / "block_perf.csv")
@@ -135,7 +135,7 @@ def _(pl, results_dir, target_response_rate):
             pl.col("subject_id").n_unique().alias("n_subjects"),
             pl.col("n_sessions").sum(),
         )
-        .sort("is_first_block_aud", "block_index", "rewarded_modality")
+        .sort("is_first_block_aud", "block_index", "rewarded_modality", "target")
     )
     target_response_rate_agg.write_csv(results_dir / "block_perf_agg.csv")
     target_response_rate_agg
@@ -378,7 +378,7 @@ def _(
         pl.lit(
             target_response_rate.filter(pl.col("is_first_block_aud") == first_block_aud)["session_id"].n_unique()
         ).alias("n_sessions_total")
-    ).write_csv(results_dir / "response-probability-stats.csv")
+    ).sort("target", "block_index").write_csv(results_dir / "response-probability-stats.csv")
     _fig.savefig(results_dir / "response-probability.svg")
     _fig.savefig(results_dir / "response-probability.png", transparent=True, dpi=450)
     _fig
@@ -701,7 +701,7 @@ def _(get_session_ids_from_github, pathlib, pl, results_dir):
     early_performance = pl.concat([_p for _, _p in _tables], how="diagonal_relaxed")
     early_sessions = early_sessions.filter(pl.col("session_id").is_in(early_trials["session_id"].unique().implode()))
     (results_dir / "brainwide-early-stage5").mkdir(exist_ok=True)
-    early_sessions.write_csv(results_dir / "brainwide-early-stage5" / "sessions.csv")
+    early_sessions.sort("subject_id", "stage_5_session_index").write_csv(results_dir / "brainwide-early-stage5" / "sessions.csv")
     return early_performance, early_sessions, early_trials
 
 
@@ -850,7 +850,7 @@ def _(
                 _fig.savefig(_out_dir / f"{_stem}.png", transparent=True, dpi=450)
                 plt.close(_fig)
     for _population, _df in pl.concat(_stats).partition_by("population", as_dict=True).items():
-        _df.write_csv(results_dir / _population[0] / "response-probability-stats.csv")
+        _df.sort("first_block_modality", "stimulus", "block_index").write_csv(results_dir / _population[0] / "response-probability-stats.csv")
     return
 
 

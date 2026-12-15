@@ -128,7 +128,7 @@ def _(group_colors, group_order, pl, results_dir, units, plt):
             .replace(group_order)
             .alias("group_order")
         )
-        .sort("n_units")
+        .sort("n_units", "structure_group")
     )
 
     fig, ax = plt.subplots(figsize=(4, 2.8))

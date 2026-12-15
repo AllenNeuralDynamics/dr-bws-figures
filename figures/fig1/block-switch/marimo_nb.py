@@ -229,7 +229,7 @@ def _(np, pl, plt, wilcoxon):
 
     def plot(trials: pl.DataFrame, late_autorewards: bool | None = None):
         rng = np.random.default_rng(0)
-        trials_df = trials.clone()
+        trials_df = trials.sort("subject_id", "session_id", "trial_index")
         fig, axes = plt.subplots(1, 2, figsize=(2.4, 2), sharey=True)
         transition_stats_rows = []
         transition_data = {}
@@ -245,10 +245,10 @@ def _(np, pl, plt, wilcoxon):
             subject_ids = []
             subject_n_sessions = []
             subject_n_transitions = []
-            for subject_id, subject_df in trials_df.group_by(["subject_id"]):
+            for subject_id, subject_df in trials_df.group_by(["subject_id"], maintain_order=True):
                 y.append([])
                 n_sessions = 0
-                for session_id, session_df in subject_df.group_by(["session_id"]):
+                for session_id, session_df in subject_df.group_by(["session_id"], maintain_order=True):
                     n_session_transitions_before = len(y[-1])
                     d = session_df
                     trialBlock = np.array(d["block_index"])
@@ -635,7 +635,7 @@ def _(plot, plot_combined, plot_individual_transition, results_dir, trials):
         transparent=True,
         **save_kwargs,
     )
-    transition_stats.write_csv(results_dir / "block-switch-stats.csv")
+    transition_stats.sort("transition", "stimulus").write_csv(results_dir / "block-switch-stats.csv")
 
     combined_fig = plot_combined(transition_data)
     combined_fig.savefig(results_dir / "block-switch-combined.svg", **save_kwargs)
@@ -654,7 +654,7 @@ def _(plot, plot_combined, plot_individual_transition, results_dir, trials):
         transparent=True,
         **save_kwargs,
     )
-    individual_transition_data.write_csv(
+    individual_transition_data.sort("transition", "subject_id").write_csv(
         results_dir / "block-switch-individual-mice.csv"
     )
     return (save_kwargs,)
@@ -753,7 +753,7 @@ def _(get_session_ids_from_github, pathlib, pl, results_dir):
     early_performance = pl.concat([_p for _, _p in _tables], how="diagonal_relaxed")
     early_sessions = early_sessions.filter(pl.col("session_id").is_in(early_trials["session_id"].unique().implode()))
     (results_dir / "brainwide-early-stage5").mkdir(exist_ok=True)
-    early_sessions.write_csv(results_dir / "brainwide-early-stage5" / "sessions.csv")
+    early_sessions.sort("subject_id", "stage_5_session_index").write_csv(results_dir / "brainwide-early-stage5" / "sessions.csv")
     return early_performance, early_sessions, early_trials
 
 
@@ -786,8 +786,8 @@ def _(
             ~(pl.col("is_reward_scheduled") & pl.col("trial_index_in_block").gt(14)),
         ).collect()
         _fig, _stats, _data, _individual = plot(_trials)
-        _stats.write_csv(_out_dir / "block-switch-stats.csv")
-        _individual.write_csv(_out_dir / "block-switch-individual-mice.csv")
+        _stats.sort("transition", "stimulus").write_csv(_out_dir / "block-switch-stats.csv")
+        _individual.sort("transition", "subject_id").write_csv(_out_dir / "block-switch-individual-mice.csv")
         for _stem, _f in (
             ("block-switch", _fig),
             ("block-switch-combined", plot_combined(_data)),

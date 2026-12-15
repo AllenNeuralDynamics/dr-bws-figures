@@ -433,7 +433,12 @@ def _(get_lf, pl, settings):
             for session_id in session_ids
         ]
     )
-    trials = get_lf("trials").filter(pl.col("session_id").is_in(session_ids)).collect()
+    trials = (
+        get_lf("trials")
+        .filter(pl.col("session_id").is_in(session_ids))
+        .sort("session_id", "trial_index")
+        .collect()
+    )
     missing_unit_ids = sorted(set(unit_ids) - set(units["unit_id"]))
     if missing_unit_ids:
         raise ValueError(f"Units not found: {missing_unit_ids}")
@@ -468,7 +473,7 @@ def _(np, pl, results_dir, scipy, settings, trials, unit_ids, unit_metrics, unit
         )
 
     example_units = pl.DataFrame([context_modulation(u) for u in unit_ids]).join(
-        unit_metrics.drop("session_id"), on="unit_id", how="left"
+        unit_metrics.drop("session_id"), on="unit_id", how="left", maintain_order="left"
     )
     example_units.write_csv(results_dir / "example-units.csv")
     example_units
