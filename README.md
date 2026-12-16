@@ -9,10 +9,10 @@ Each figure panel lives in its own folder (e.g. `figures/fig1/block-switch/`) as
 
 - **Self-contained** – dependencies are declared inline with
   [PEP 723](https://peps.python.org/pep-0723/) script metadata (`# /// script ... # ///`), so
-  no project environment or shared utility modules are needed. Data is fetched directly with
+  no project environment is needed (and shared utility files are currently unsupported). Data is fetched directly with
   [`dr_datacube.get_lf()`](https://github.com/AllenNeuralDynamics/dr-datacube).
-- **Runnable end-to-end** – because marimo notebooks are plain Python scripts, the same file
-  regenerates all figures (`.svg` + `.png`) and stats tables (`.csv`), written next to the
+- **Runnable end-to-end** – marimo notebooks are plain Python scripts. Cells 
+  generate figures (`.svg` + `.png`) and stats tables (`.csv`), written next to the
   notebook (or to `/root/capsule/results` on Code Ocean).
 - **Interactive** – the same file can be opened in a browser to explore and modify the analysis.
 
@@ -49,8 +49,8 @@ uvx marimo edit --sandbox figures/fig1/block-performance/marimo_nb.py
 ## Conventions
 
 ### Notebooks
-- One folder per figure panel, containing `marimo_nb.py` and its outputs (figures and stats CSVs).
-- Declare all dependencies in the PEP 723 header; pin versions where results depend on them.
+- One folder per group of related figure panels (ie made by the same or similar code), containing `marimo_nb.py` and its outputs (figures and stats CSVs).
+- Declare all dependencies in the PEP 723 header; only pin if necessary.
 - Access data via `dr_datacube.get_lf()`; use `dr_datacube.config.anon` if AWS credentials are
   not available.
 - Re-run the notebook end-to-end after making changes and commit the regenerated outputs
