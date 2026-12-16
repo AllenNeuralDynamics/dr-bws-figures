@@ -702,19 +702,23 @@ def _(get_session_ids_from_github, pathlib, pl, results_dir):
     early_sessions = early_sessions.filter(pl.col("session_id").is_in(early_trials["session_id"].unique().implode()))
     (results_dir / "brainwide-early-stage5").mkdir(exist_ok=True)
     early_sessions.sort("subject_id", "stage_5_session_index").write_csv(results_dir / "brainwide-early-stage5" / "sessions.csv")
-    return early_performance, early_sessions, early_trials
+    return early_performance, early_sessions, early_trials, n_early_sessions
 
 
 @app.cell
-def _(early_performance, get_lf, pl):
+def _(early_performance, get_lf, n_early_sessions, pl):
     # Extra populations without the standard behavior filter:
     # standard production (brainwide) mice, context-naive mice, and the standard mice
     # early in training (first stage 5 sessions, from npc_sessions).
+    # Naive mice are restricted to the same number of sessions per mouse as the early population.
     populations = {
         "brainwide-no-behavior-filter": get_lf(
             "performance", session_type="brainwide", with_behavior_filter=False
         ),
-        "naive-no-behavior-filter": get_lf("performance", session_type="naive", with_behavior_filter=False),
+        # naive mice: first n sessions per mouse, to match the early stage 5 population
+        "naive-no-behavior-filter": get_lf("performance", session_type="naive", with_behavior_filter=False).filter(
+            pl.col("session_id").rank("dense").over("subject_id") <= n_early_sessions
+        ),
         "brainwide-early-stage5": early_performance.lazy(),
     }
     population_response_rate = {}
