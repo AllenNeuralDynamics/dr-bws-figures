@@ -28,6 +28,15 @@ or without cloning the repo:
 uv run --script https://raw.githubusercontent.com/AllenNeuralDynamics/dr-bws-figures/refs/heads/main/figures/fig1/block-performance/marimo_nb.py
 ```
 
+### Automatic regeneration on GitHub
+
+The [`Run figure scripts`](.github/workflows/run-figures.yml) workflow runs every PEP 723
+script under `figures/` end-to-end whenever a `.py` file in `figures/` changes on `main` (or
+when triggered manually from the Actions tab). Regenerated figures and stats tables are
+committed back to `main` by `github-actions[bot]`, so you can push script changes and then
+`git pull` the outputs instead of running the scripts locally. S3 access uses the
+`AWS_ACCESS_KEY_ID`/`AWS_SECRET_ACCESS_KEY` repo secrets if set, otherwise anonymous access.
+
 ### Interactive exploration
 
 ```sh
@@ -44,7 +53,8 @@ uvx marimo edit --sandbox figures/fig1/block-performance/marimo_nb.py
 - Declare all dependencies in the PEP 723 header; pin versions where results depend on them.
 - Access data via `dr_datacube.get_lf()`; use `dr_datacube.config.anon` if AWS credentials are
   not available.
-- Re-run the notebook end-to-end after making changes and commit the regenerated outputs.
+- Re-run the notebook end-to-end after making changes and commit the regenerated outputs
+  (or push the script change and let the GitHub workflow regenerate and commit them).
 
 ### Naming and colors
 - Blocks are referred to as **context**. Indicate context by colored text, not colored blocks or

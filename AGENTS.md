@@ -3,6 +3,7 @@
 - preferably, the scripts will be written as marimo notebooks for interactive development and exploration. For example: `uvx marimo edit --sandbox https://raw.githubusercontent.com/AllenNeuralDynamics/dr-bws-figures/refs/heads/main/figures/fig1/block-performance/marimo_nb.py`
 - `--sandbox` runs in a temporary environment according to the dependencies specified in the notebook.
 - run scripts after making modifications
+- a GitHub workflow (`.github/workflows/run-figures.yml`) runs all PEP 723 scripts in `figures/` whenever a `.py` file in `figures/` changes on `main`, and commits the regenerated outputs back to `main` (as `github-actions[bot]`). When local bandwidth/compute is limited, push the script change and let the workflow regenerate outputs instead of running locally; `git pull` afterwards to get them (expect bot commits, so pull/rebase before pushing).
 
 ## Colors and naming conventions
 
