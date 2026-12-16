@@ -621,7 +621,7 @@ def _(get_session_ids_from_github, pathlib, pl, results_dir):
     import npc_lims
     import npc_sessions
 
-    n_early_sessions = 3  # first n stage 5 training sessions per mouse
+    n_early_sessions = 2  # first n stage 5 training sessions per mouse
     # stage 5 variants that don't follow the standard task:
     excluded_task_versions = "rewardOnly|nogo|noAR"
     early_cache_dir = (
