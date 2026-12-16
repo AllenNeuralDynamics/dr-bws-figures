@@ -1,3 +1,3 @@
 ax,transition,stimulus,test,unit,n,last_before_mean,first_after_mean,mean_difference,median_difference,statistic,p_value
 0,to_rewarded,rewarded target stim,two-sided Wilcoxon signed-rank,mouse,42,0.35772893772893777,0.43233211233211233,0.0746031746031746,0.06666666666666665,193.0,0.04554016953102804
-1,to_unrewarded,unrewarded target stim,two-sided Wilcoxon signed-rank,mouse,42,0.9142857142857143,0.4831990231990232,-0.4310866910866911,-0.45333333333333337,0.0,2.3437875991221107e-8
+1,to_unrewarded,unrewarded target stim,two-sided Wilcoxon signed-rank,mouse,42,0.9142857142857143,0.4831990231990232,-0.4310866910866911,-0.45333333333333337,0.0,2.34378759912211e-8
