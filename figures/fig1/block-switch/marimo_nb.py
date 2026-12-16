@@ -661,9 +661,18 @@ def _(plot, plot_combined, plot_individual_transition, results_dir, trials):
 
 
 @app.cell
-def _(get_session_ids_from_github, pathlib, pl, results_dir):
+def _():
+    # Number of days of context-switching experience to include for the early-experience
+    # populations (brainwide mice early in stage 5, and context-naive mice). Days missing for
+    # a mouse (e.g. failed QC or upload) are not replaced by later days.
+    n_days = 2
+    return (n_days,)
+
+
+@app.cell
+def _(get_session_ids_from_github, n_days, pathlib, pl, results_dir):
     # Early-training population: the standard (brainwide) mice during their first
-    # sessions of stage 5, when they were first exposed to context switches.
+    # `n_days` days of stage 5, when they were first exposed to context switches.
     # These training sessions have no NWB files and aren't in the datacube, so the
     # trials and performance tables are generated from the raw task hdf5 files on S3
     # with npc_sessions (the same code that generates the NWB tables in the datacube).
@@ -673,7 +682,6 @@ def _(get_session_ids_from_github, pathlib, pl, results_dir):
     import npc_lims
     import npc_sessions
 
-    n_early_sessions = 2  # first n stage 5 training sessions per mouse
     # stage 5 variants that don't follow the standard task:
     excluded_task_versions = "rewardOnly|nogo|noAR"
     early_cache_dir = (
@@ -702,13 +710,18 @@ def _(get_session_ids_from_github, pathlib, pl, results_dir):
             ),
             key=lambda _r: _r["start_time"],
         )
-        for _idx, _r in enumerate(_sessions[:n_early_sessions]):
+        # day of stage 5 = index of the session's date among all stage 5 training dates
+        _dates = sorted({datetime.datetime.fromisoformat(str(_r["start_time"])).date() for _r in _sessions})
+        for _r in _sessions:
             _start = datetime.datetime.fromisoformat(str(_r["start_time"]))
+            _day = _dates.index(_start.date()) + 1
+            if _day > n_days:
+                continue
             _rows.append(
                 {
                     "subject_id": str(_subject_id),
                     "session_id": f"{_subject_id}_{_start:%Y-%m-%d}",
-                    "stage_5_session_index": _idx,
+                    "stage_5_day": _day,
                     "start_time": str(_start),
                     "rig_name": _r["rig_name"],
                     "task_version": _r["task_version"],
@@ -738,9 +751,9 @@ def _(get_session_ids_from_github, pathlib, pl, results_dir):
                 pl.from_pandas(table.reset_index()).with_columns(
                     subject_id=pl.lit(row["subject_id"]),
                     session_id=pl.lit(row["session_id"]),
-                    stage_5_session_index=pl.lit(row["stage_5_session_index"]),
                 ).write_parquet(cache[name])
-        return tuple(pl.read_parquet(p) for p in cache.values())
+        # (drop a column written by older versions of this notebook)
+        return tuple(pl.read_parquet(p).drop("stage_5_session_index", strict=False) for p in cache.values())
 
     _tables = []
     for _i, _row in enumerate(early_sessions.iter_rows(named=True)):
@@ -753,15 +766,38 @@ def _(get_session_ids_from_github, pathlib, pl, results_dir):
     early_performance = pl.concat([_p for _, _p in _tables], how="diagonal_relaxed")
     early_sessions = early_sessions.filter(pl.col("session_id").is_in(early_trials["session_id"].unique().implode()))
     (results_dir / "brainwide-early-stage5").mkdir(exist_ok=True)
-    early_sessions.sort("subject_id", "stage_5_session_index").write_csv(results_dir / "brainwide-early-stage5" / "sessions.csv")
-    return early_performance, early_sessions, early_trials, n_early_sessions
+    early_sessions.sort("subject_id", "stage_5_day").write_csv(results_dir / "brainwide-early-stage5" / "sessions.csv")
+    return early_performance, early_sessions, early_trials
+
+
+@app.cell
+def _(get_lf, n_days, pl, results_dir):
+    # Context-naive mice were recorded from their first day of context switching. The recording
+    # day is only stored in the NWB session description, e.g. "ecephys session (day 1) ...".
+    # Select by day rather than by session order, since some days have no session (failed QC
+    # or upload).
+    naive_sessions = (
+        get_lf("session", session_type="naive", with_behavior_filter=False)
+        .select(
+            "subject_id",
+            "session_id",
+            day=pl.col("session_description").str.extract(r"session \(day (\d+)\)").cast(pl.Int32),
+        )
+        .collect()
+    )
+    assert naive_sessions["day"].null_count() == 0, "failed to parse day from session_description"
+    naive_sessions = naive_sessions.filter(pl.col("day") <= n_days).sort("subject_id", "day")
+    (results_dir / "naive-no-behavior-filter").mkdir(exist_ok=True)
+    naive_sessions.write_csv(results_dir / "naive-no-behavior-filter" / "sessions.csv")
+    naive_session_ids = naive_sessions["session_id"]
+    return (naive_session_ids,)
 
 
 @app.cell
 def _(
     early_trials,
     get_lf,
-    n_early_sessions,
+    naive_session_ids,
     pl,
     plot,
     plot_combined,
@@ -773,14 +809,14 @@ def _(
     # Extra populations without the standard behavior filter:
     # standard production (brainwide) mice, context-naive mice, and the standard mice
     # early in training (first stage 5 sessions, from npc_sessions).
-    # Naive mice are restricted to the same number of sessions per mouse as the early population.
+    # Naive mice are restricted to the same number of days as the early population.
     for _population, _trials in {
         "brainwide-no-behavior-filter": get_lf(
             "trials", session_type="brainwide", with_behavior_filter=False
         ),
-        # naive mice: first n sessions per mouse, to match the early stage 5 population
+        # naive mice: first `n_days` recording days, to match the early stage 5 population
         "naive-no-behavior-filter": get_lf("trials", session_type="naive", with_behavior_filter=False).filter(
-            pl.col("session_id").rank("dense").over("subject_id") <= n_early_sessions
+            pl.col("session_id").is_in(naive_session_ids.implode())
         ),
         "brainwide-early-stage5": early_trials.lazy(),
     }.items():
