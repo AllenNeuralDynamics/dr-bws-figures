@@ -798,10 +798,10 @@ def _(get_lf, n_days, pathlib, pl, results_dir, write_csv):
         passes_behavior_filter=pl.col("session_id").is_in(early_behavior_pass_session_ids.implode())
     ).sort("subject_id", "stage_5_day")
     for _folder, _df in {
-        "brainwide-early-stage5-no-behavior-filter": early_sessions,
-        "brainwide-early-stage5-naive-behavior-filter": early_sessions.filter("passes_behavior_filter"),
+        "no-behavior-filter/early-stage5": early_sessions,
+        "naive-behavior-filter/early-stage5": early_sessions.filter("passes_behavior_filter"),
     }.items():
-        (results_dir / _folder).mkdir(exist_ok=True)
+        (results_dir / _folder).mkdir(parents=True, exist_ok=True)
         _df.pipe(write_csv, results_dir / _folder / "sessions.csv")
     return early_behavior_pass_session_ids, early_performance, early_sessions, early_trials
 
@@ -824,10 +824,10 @@ def _(get_lf, pl, results_dir, write_csv):
     brainwide_naive_filter_session_ids = (
         _brainwide_sessions.filter(pl.col("session_id").is_in(_passing)).sort("session_id")["session_id"]
     )
-    (results_dir / "brainwide-naive-behavior-filter").mkdir(exist_ok=True)
+    (results_dir / "naive-behavior-filter/expert").mkdir(parents=True, exist_ok=True)
     _brainwide_sessions.filter(pl.col("session_id").is_in(brainwide_naive_filter_session_ids.implode())).sort(
         "subject_id", "session_id"
-    ).pipe(write_csv, results_dir / "brainwide-naive-behavior-filter" / "sessions.csv")
+    ).pipe(write_csv, results_dir / "naive-behavior-filter/expert" / "sessions.csv")
     return (brainwide_naive_filter_session_ids,)
 
 
@@ -855,10 +855,10 @@ def _(get_lf, n_days, pl, results_dir, write_csv):
         .sort("subject_id", "day")
     )
     for _folder, _df in {
-        "naive-no-behavior-filter": naive_sessions,
-        "naive-behavior-filter": naive_sessions.filter("passes_behavior_filter"),
+        "no-behavior-filter/naive": naive_sessions,
+        "naive-behavior-filter/naive": naive_sessions.filter("passes_behavior_filter"),
     }.items():
-        (results_dir / _folder).mkdir(exist_ok=True)
+        (results_dir / _folder).mkdir(parents=True, exist_ok=True)
         _df.pipe(write_csv, results_dir / _folder / "sessions.csv")
     naive_session_ids = naive_sessions["session_id"]
     naive_behavior_pass_session_ids = naive_sessions.filter("passes_behavior_filter")["session_id"]
@@ -888,27 +888,27 @@ def _(
     # mice early in training (first stage 5 days, from npc_sessions).
     # Naive mice are restricted to the same number of days as the early population.
     for _population, _trials in {
-        "brainwide-no-behavior-filter": get_lf(
+        "no-behavior-filter/expert": get_lf(
             "trials", session_type="brainwide", with_behavior_filter=False
         ),
         # all brainwide sessions, with the context-naive behavior filter
-        "brainwide-naive-behavior-filter": get_lf(
+        "naive-behavior-filter/expert": get_lf(
             "trials", session_type="brainwide", with_behavior_filter=False
         ).filter(pl.col("session_id").is_in(brainwide_naive_filter_session_ids.implode())),
         # naive mice: first `n_days` recording days, to match the early stage 5 population
-        "naive-no-behavior-filter": get_lf("trials", session_type="naive", with_behavior_filter=False).filter(
+        "no-behavior-filter/naive": get_lf("trials", session_type="naive", with_behavior_filter=False).filter(
             pl.col("session_id").is_in(naive_session_ids.implode())
         ),
-        "naive-behavior-filter": get_lf("trials", session_type="naive", with_behavior_filter=False).filter(
+        "naive-behavior-filter/naive": get_lf("trials", session_type="naive", with_behavior_filter=False).filter(
             pl.col("session_id").is_in(naive_behavior_pass_session_ids.implode())
         ),
-        "brainwide-early-stage5-no-behavior-filter": early_trials.lazy(),
-        "brainwide-early-stage5-naive-behavior-filter": early_trials.lazy().filter(
+        "no-behavior-filter/early-stage5": early_trials.lazy(),
+        "naive-behavior-filter/early-stage5": early_trials.lazy().filter(
             pl.col("session_id").is_in(early_behavior_pass_session_ids.implode())
         ),
     }.items():
         _out_dir = results_dir / _population
-        _out_dir.mkdir(exist_ok=True)
+        _out_dir.mkdir(parents=True, exist_ok=True)
         _trials = _trials.filter(
             # don't use trials with autorewards after consecutive misses
             ~(pl.col("is_reward_scheduled") & pl.col("trial_index_in_block").gt(14)),
