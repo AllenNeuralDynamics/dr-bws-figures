@@ -766,9 +766,10 @@ def _(get_lf, n_days, pathlib, pl, results_dir):
     early_trials = pl.concat([_t for _t, _ in _tables], how="diagonal_relaxed")
     early_performance = pl.concat([_p for _, _p in _tables], how="diagonal_relaxed")
     early_sessions = early_sessions.filter(pl.col("session_id").is_in(early_trials["session_id"].unique().implode()))
-    # standard brainwide behavior filter, applied to each early session's performance table
+    # same behavior filter as the context-naive mice (at least 4 engaged blocks), applied to
+    # each early session's performance table
     early_behavior_pass_session_ids = pl.Series(
-        get_behavior_pass_session_ids(early_performance, "brainwide"), dtype=pl.String
+        get_behavior_pass_session_ids(early_performance, "naive"), dtype=pl.String
     )
     early_sessions = early_sessions.with_columns(
         passes_behavior_filter=pl.col("session_id").is_in(early_behavior_pass_session_ids.implode())
@@ -780,6 +781,31 @@ def _(get_lf, n_days, pathlib, pl, results_dir):
         (results_dir / _folder).mkdir(exist_ok=True)
         _df.write_csv(results_dir / _folder / "sessions.csv")
     return early_behavior_pass_session_ids, early_performance, early_sessions, early_trials
+
+
+@app.cell
+def _(get_lf, pl, results_dir):
+    # All brainwide (expert) sessions with the same behavior filter as the context-naive and
+    # early stage 5 populations (at least 4 engaged blocks), instead of the stricter d' filter
+    # used for the main figures.
+    from dr_datacube import get_behavior_pass_session_ids as _get_behavior_pass_session_ids
+
+    _brainwide_sessions = (
+        get_lf("session", session_type="brainwide", with_behavior_filter=False)
+        .select("subject_id", "session_id")
+        .collect()
+    )
+    _passing = _get_behavior_pass_session_ids(
+        get_lf("performance", session_type="brainwide", with_behavior_filter=False), "naive"
+    )
+    brainwide_naive_filter_session_ids = (
+        _brainwide_sessions.filter(pl.col("session_id").is_in(_passing)).sort("session_id")["session_id"]
+    )
+    (results_dir / "brainwide-naive-behavior-filter").mkdir(exist_ok=True)
+    _brainwide_sessions.filter(pl.col("session_id").is_in(brainwide_naive_filter_session_ids.implode())).sort(
+        "subject_id", "session_id"
+    ).write_csv(results_dir / "brainwide-naive-behavior-filter" / "sessions.csv")
+    return (brainwide_naive_filter_session_ids,)
 
 
 @app.cell
@@ -818,6 +844,7 @@ def _(get_lf, n_days, pl, results_dir):
 
 @app.cell
 def _(
+    brainwide_naive_filter_session_ids,
     early_behavior_pass_session_ids,
     early_trials,
     get_lf,
@@ -831,7 +858,8 @@ def _(
     results_dir,
     save_kwargs,
 ):
-    # Extra populations: standard production (brainwide) mice without the behavior filter,
+    # Extra populations: standard production (brainwide) mice without the behavior filter or
+    # with the (less strict) context-naive behavior filter,
     # and, with and without the standard behavior filter: context-naive mice and the standard
     # mice early in training (first stage 5 days, from npc_sessions).
     # Naive mice are restricted to the same number of days as the early population.
@@ -839,6 +867,10 @@ def _(
         "brainwide-no-behavior-filter": get_lf(
             "trials", session_type="brainwide", with_behavior_filter=False
         ),
+        # all brainwide sessions, with the context-naive behavior filter
+        "brainwide-naive-behavior-filter": get_lf(
+            "trials", session_type="brainwide", with_behavior_filter=False
+        ).filter(pl.col("session_id").is_in(brainwide_naive_filter_session_ids.implode())),
         # naive mice: first `n_days` recording days, to match the early stage 5 population
         "naive-no-behavior-filter": get_lf("trials", session_type="naive", with_behavior_filter=False).filter(
             pl.col("session_id").is_in(naive_session_ids.implode())
