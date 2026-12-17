@@ -50,13 +50,20 @@ jobs:
 
       - name: Use anonymous S3 access if no AWS credentials
         if: env.AWS_ACCESS_KEY_ID == ''
-        run: echo "DR_DATACUBE_ANON=true" >> "$GITHUB_ENV"
+        # DR_DATACUBE_ANON covers dr_datacube; FSSPEC_S3 makes every other s3fs filesystem
+        # anonymous too (e.g. npc_lims/npc_sessions reading the training db and task hdf5s
+        # from s3://aind-scratch-data, which don't pass anon themselves)
+        run: |
+          echo "DR_DATACUBE_ANON=true" >> "$GITHUB_ENV"
+          echo 'FSSPEC_S3={"anon": true}' >> "$GITHUB_ENV"
 
-      - name: Install Arial (figure font)
+      - name: Install system dependencies
+        # Arial (figure font), and OpenGL/EGL/OSMesa + a virtual X display for VTK/pyvista
+        # 3D rendering (system libraries, so they can't be declared as PEP 723 dependencies)
         run: |
           echo ttf-mscorefonts-installer msttcorefonts/accepted-mscorefonts-eula select true | sudo debconf-set-selections
           sudo apt-get update -qq
-          sudo apt-get install -y -qq ttf-mscorefonts-installer
+          sudo apt-get install -y -qq ttf-mscorefonts-installer libgl1 libegl1 libosmesa6 libxrender1 xvfb
           sudo fc-cache -f
           rm -rf ~/.cache/matplotlib
 
@@ -74,7 +81,8 @@ jobs:
 
       - name: Run ${{ matrix.script }}
         # run from repo root so uv picks up .python-version
-        run: uv run --script "${{ matrix.script }}"
+        # (xvfb-run provides a virtual display for scripts that render with VTK/pyvista)
+        run: xvfb-run -a uv run --script "${{ matrix.script }}"
 
       - name: Package outputs
         id: pkg
