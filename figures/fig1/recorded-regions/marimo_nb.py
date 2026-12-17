@@ -30,6 +30,12 @@ def _():
 
     datacube_config.use_cache = True
     plt.rcParams["font.family"] = "Arial"
+
+    # deterministic SVG output (element ids and metadata date), to avoid spurious diffs
+    plt.rcParams["svg.hashsalt"] = "dr-bws-figures"
+    import os as _os
+
+    _os.environ["SOURCE_DATE_EPOCH"] = "0"
     results_dir = (
         Path(__file__).resolve().parent
         if not on_codeocean()
@@ -37,6 +43,23 @@ def _():
     )
 
     return Path, get_lf, get_session_ids_from_github, pl, plt, results_dir
+
+
+@app.cell
+def _(pl):
+    def write_csv(df: pl.DataFrame, path) -> None:
+        """Write a CSV with floats rounded to 4 decimal places (4 significant figures for
+        values < 0.001, e.g. p-values), so re-running doesn't produce spurious diffs."""
+        df.with_columns(
+            pl.when(pl.col(c).abs() < 1e-3)
+            .then(pl.col(c).round_sig_figs(4))
+            .otherwise(pl.col(c).round(4))
+            .alias(c)
+            for c, dtype in df.schema.items()
+            if dtype.is_float()
+        ).write_csv(path)
+
+    return (write_csv,)
 
 
 @app.cell
@@ -101,7 +124,7 @@ def _(get_lf, get_session_ids_from_github, pl):
 
 
 @app.cell
-def _(group_colors, group_order, pl, results_dir, units, plt):
+def _(group_colors, group_order, pl, plt, results_dir, units, write_csv):
     min_n_units = 100
     min_n_sessions = 3
 
@@ -177,7 +200,7 @@ def _(group_colors, group_order, pl, results_dir, units, plt):
         transparent=True,
         bbox_inches="tight",
     )
-    units_per_region.write_csv(results_dir / "units-per-region.csv")
+    units_per_region.pipe(write_csv, results_dir / "units-per-region.csv")
     fig
 
     return fig, units_per_region

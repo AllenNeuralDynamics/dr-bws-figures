@@ -40,6 +40,12 @@ def _():
     matplotlib.style.use("default")
 
     plt.rcParams["font.family"] = "Arial"
+
+    # deterministic SVG output (element ids and metadata date), to avoid spurious diffs
+    plt.rcParams["svg.hashsalt"] = "dr-bws-figures"
+    import os as _os
+
+    _os.environ["SOURCE_DATE_EPOCH"] = "0"
     plt.rcParams["font.size"] = 8
     plt.rcParams["pdf.fonttype"] = 42
 
@@ -58,6 +64,23 @@ def _():
         results_dir,
         wilcoxon,
     )
+
+
+@app.cell
+def _(pl):
+    def write_csv(df: pl.DataFrame, path) -> None:
+        """Write a CSV with floats rounded to 4 decimal places (4 significant figures for
+        values < 0.001, e.g. p-values), so re-running doesn't produce spurious diffs."""
+        df.with_columns(
+            pl.when(pl.col(c).abs() < 1e-3)
+            .then(pl.col(c).round_sig_figs(4))
+            .otherwise(pl.col(c).round(4))
+            .alias(c)
+            for c, dtype in df.schema.items()
+            if dtype.is_float()
+        ).write_csv(path)
+
+    return (write_csv,)
 
 
 @app.cell
@@ -620,7 +643,7 @@ def _(np, pl, plt, wilcoxon):
 
 
 @app.cell
-def _(plot, plot_combined, plot_individual_transition, results_dir, trials):
+def _(plot, plot_combined, plot_individual_transition, results_dir, trials, write_csv):
     (
         fig,
         transition_stats,
@@ -635,7 +658,7 @@ def _(plot, plot_combined, plot_individual_transition, results_dir, trials):
         transparent=True,
         **save_kwargs,
     )
-    transition_stats.sort("transition", "stimulus").write_csv(results_dir / "block-switch-stats.csv")
+    transition_stats.sort("transition", "stimulus").pipe(write_csv, results_dir / "block-switch-stats.csv")
 
     combined_fig = plot_combined(transition_data)
     combined_fig.savefig(results_dir / "block-switch-combined.svg", **save_kwargs)
@@ -654,7 +677,7 @@ def _(plot, plot_combined, plot_individual_transition, results_dir, trials):
         transparent=True,
         **save_kwargs,
     )
-    individual_transition_data.sort("transition", "subject_id").write_csv(
+    individual_transition_data.sort("transition", "subject_id").pipe(write_csv, 
         results_dir / "block-switch-individual-mice.csv"
     )
     return (save_kwargs,)
@@ -670,7 +693,7 @@ def _():
 
 
 @app.cell
-def _(get_lf, n_days, pathlib, pl, results_dir):
+def _(get_lf, n_days, pathlib, pl, results_dir, write_csv):
     # Early-training population: the standard (brainwide) mice during their first
     # `n_days` days of stage 5, when they were first exposed to context switches.
     # Only mice with brainwide sessions in the datacube are eligible.
@@ -779,12 +802,12 @@ def _(get_lf, n_days, pathlib, pl, results_dir):
         "brainwide-early-stage5-behavior-filter": early_sessions.filter("passes_behavior_filter"),
     }.items():
         (results_dir / _folder).mkdir(exist_ok=True)
-        _df.write_csv(results_dir / _folder / "sessions.csv")
+        _df.pipe(write_csv, results_dir / _folder / "sessions.csv")
     return early_behavior_pass_session_ids, early_performance, early_sessions, early_trials
 
 
 @app.cell
-def _(get_lf, pl, results_dir):
+def _(get_lf, pl, results_dir, write_csv):
     # All brainwide (expert) sessions with the same behavior filter as the context-naive and
     # early stage 5 populations (at least 4 engaged blocks), instead of the stricter d' filter
     # used for the main figures.
@@ -804,12 +827,12 @@ def _(get_lf, pl, results_dir):
     (results_dir / "brainwide-naive-behavior-filter").mkdir(exist_ok=True)
     _brainwide_sessions.filter(pl.col("session_id").is_in(brainwide_naive_filter_session_ids.implode())).sort(
         "subject_id", "session_id"
-    ).write_csv(results_dir / "brainwide-naive-behavior-filter" / "sessions.csv")
+    ).pipe(write_csv, results_dir / "brainwide-naive-behavior-filter" / "sessions.csv")
     return (brainwide_naive_filter_session_ids,)
 
 
 @app.cell
-def _(get_lf, n_days, pl, results_dir):
+def _(get_lf, n_days, pl, results_dir, write_csv):
     # Context-naive mice were recorded from their first day of context switching. The recording
     # day is only stored in the NWB session description, e.g. "ecephys session (day 1) ...".
     # Select by day rather than by session order, since some days have no session (failed QC
@@ -836,7 +859,7 @@ def _(get_lf, n_days, pl, results_dir):
         "naive-behavior-filter": naive_sessions.filter("passes_behavior_filter"),
     }.items():
         (results_dir / _folder).mkdir(exist_ok=True)
-        _df.write_csv(results_dir / _folder / "sessions.csv")
+        _df.pipe(write_csv, results_dir / _folder / "sessions.csv")
     naive_session_ids = naive_sessions["session_id"]
     naive_behavior_pass_session_ids = naive_sessions.filter("passes_behavior_filter")["session_id"]
     return naive_behavior_pass_session_ids, naive_session_ids
@@ -857,6 +880,7 @@ def _(
     plt,
     results_dir,
     save_kwargs,
+    write_csv,
 ):
     # Extra populations: standard production (brainwide) mice without the behavior filter or
     # with the (less strict) context-naive behavior filter,
@@ -890,8 +914,8 @@ def _(
             ~(pl.col("is_reward_scheduled") & pl.col("trial_index_in_block").gt(14)),
         ).collect()
         _fig, _stats, _data, _individual = plot(_trials)
-        _stats.sort("transition", "stimulus").write_csv(_out_dir / "block-switch-stats.csv")
-        _individual.sort("transition", "subject_id").write_csv(_out_dir / "block-switch-individual-mice.csv")
+        _stats.sort("transition", "stimulus").pipe(write_csv, _out_dir / "block-switch-stats.csv")
+        _individual.sort("transition", "subject_id").pipe(write_csv, _out_dir / "block-switch-individual-mice.csv")
         for _stem, _f in (
             ("block-switch", _fig),
             ("block-switch-combined", plot_combined(_data)),

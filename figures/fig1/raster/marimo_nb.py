@@ -93,6 +93,12 @@ def _():
     logging.basicConfig(level=getattr(logging, settings.logging_level.upper()))
 
     plt.rcParams["font.family"] = "Arial"
+
+    # deterministic SVG output (element ids and metadata date), to avoid spurious diffs
+    plt.rcParams["svg.hashsalt"] = "dr-bws-figures"
+    import os as _os
+
+    _os.environ["SOURCE_DATE_EPOCH"] = "0"
     plt.rcParams["font.size"] = 8
     plt.rcParams["pdf.fonttype"] = 42
 

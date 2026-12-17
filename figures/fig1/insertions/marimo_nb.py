@@ -97,6 +97,23 @@ def _():
 
 
 @app.cell
+def _(pl):
+    def write_csv(df: pl.DataFrame, path) -> None:
+        """Write a CSV with floats rounded to 4 decimal places (4 significant figures for
+        values < 0.001, e.g. p-values), so re-running doesn't produce spurious diffs."""
+        df.with_columns(
+            pl.when(pl.col(c).abs() < 1e-3)
+            .then(pl.col(c).round_sig_figs(4))
+            .otherwise(pl.col(c).round(4))
+            .alias(c)
+            for c, dtype in df.schema.items()
+            if dtype.is_float()
+        ).write_csv(path)
+
+    return (write_csv,)
+
+
+@app.cell
 def _(
     AffineTransform,
     AssetCatalog,
@@ -572,7 +589,7 @@ def _(load_electrodes):
 
 
 @app.cell
-def _(Path, electrodes_df, on_codeocean, pl):
+def _(Path, electrodes_df, on_codeocean, pl, write_csv):
     _subject_count = electrodes_df["session_id"].str.split("_").list.get(0).n_unique()
     _session_count = electrodes_df["session_id"].n_unique()
     _insertion_count = electrodes_df.unique(["session_id", "group_name"]).height
@@ -599,7 +616,7 @@ def _(Path, electrodes_df, on_codeocean, pl):
                 electrodes_df.unique(["session_id", "group_name"]).group_by("session_id").len()["len"].max()
             ],
         }
-    ).write_csv(_stats_dir / "insertions-stats.csv")
+    ).pipe(write_csv, _stats_dir / "insertions-stats.csv")
     return
 
 

@@ -94,6 +94,12 @@ def _():
     logging.basicConfig(level=getattr(logging, settings.logging_level.upper()))
 
     plt.rcParams["font.family"] = "Arial"
+
+    # deterministic SVG output (element ids and metadata date), to avoid spurious diffs
+    plt.rcParams["svg.hashsalt"] = "dr-bws-figures"
+    import os as _os
+
+    _os.environ["SOURCE_DATE_EPOCH"] = "0"
     plt.rcParams["font.size"] = 8
     plt.rcParams["pdf.fonttype"] = 42
     plt.rcParams["svg.fonttype"] = "none"
@@ -104,6 +110,23 @@ def _():
         else Path("/root/capsule/results")
     )
     return get_lf, np, patches, pl, plt, results_dir, scipy, settings
+
+
+@app.cell
+def _(pl):
+    def write_csv(df: pl.DataFrame, path) -> None:
+        """Write a CSV with floats rounded to 4 decimal places (4 significant figures for
+        values < 0.001, e.g. p-values), so re-running doesn't produce spurious diffs."""
+        df.with_columns(
+            pl.when(pl.col(c).abs() < 1e-3)
+            .then(pl.col(c).round_sig_figs(4))
+            .otherwise(pl.col(c).round(4))
+            .alias(c)
+            for c, dtype in df.schema.items()
+            if dtype.is_float()
+        ).write_csv(path)
+
+    return (write_csv,)
 
 
 @app.cell
@@ -166,7 +189,7 @@ def _(pl, settings):
 
 
 @app.cell
-def _(pl, qc_steps, results_dir, unit_metrics):
+def _(pl, qc_steps, results_dir, unit_metrics, write_csv):
     extinction_rows = []
     remaining = unit_metrics
     extinction_rows.append(
@@ -202,7 +225,7 @@ def _(pl, qc_steps, results_dir, unit_metrics):
     assert extinction["n_remaining"][-1] == unit_metrics["is_qc_pass"].sum(), (
         "QC criteria do not reproduce `is_qc_pass`"
     )
-    extinction.write_csv(results_dir / "unit-extinction.csv")
+    extinction.pipe(write_csv, results_dir / "unit-extinction.csv")
     extinction
     return (extinction,)
 
@@ -308,7 +331,7 @@ def _(extinction, np, plt, qc_steps, results_dir):
 
 
 @app.cell
-def _(non_drift_qc, np, pl, plt, results_dir, settings, unit_metrics):
+def _(non_drift_qc, np, pl, plt, results_dir, settings, unit_metrics, write_csv):
     threshold = settings.activity_drift_threshold
     drift_all = unit_metrics.filter(
         pl.col("decoder_label") != "noise", pl.col("activity_drift").is_not_nan()
@@ -358,13 +381,13 @@ def _(non_drift_qc, np, pl, plt, results_dir, settings, unit_metrics):
             ],
             frac_below_0p1=[(drift_all < 0.1).mean(), (drift_other_qc < 0.1).mean()],
         )
-    ).write_csv(results_dir / "activity-drift-histogram-stats.csv")
+    ).pipe(write_csv, results_dir / "activity-drift-histogram-stats.csv")
     hist_fig
     return
 
 
 @app.cell
-def _(non_drift_qc, np, pl, plt, results_dir, scipy, settings, unit_metrics):
+def _(non_drift_qc, np, pl, plt, results_dir, scipy, settings, unit_metrics, write_csv):
     _threshold = settings.activity_drift_threshold
     fr_drift = unit_metrics.filter(
         non_drift_qc,
@@ -415,7 +438,7 @@ def _(non_drift_qc, np, pl, plt, results_dir, scipy, settings, unit_metrics):
             spearman_rho=[rho.statistic],
             spearman_p=[rho.pvalue],
         )
-    ).write_csv(results_dir / "activity-drift-vs-firing-rate-stats.csv")
+    ).pipe(write_csv, results_dir / "activity-drift-vs-firing-rate-stats.csv")
     fr_fig
     return
 
@@ -446,7 +469,7 @@ def _(get_lf, pl, settings):
 
 
 @app.cell
-def _(np, pl, results_dir, scipy, settings, trials, unit_ids, unit_metrics, units):
+def _(np, pl, results_dir, scipy, settings, trials, unit_ids, unit_metrics, units, write_csv):
     # baseline context modulation of example units: spike rate in the 1.5 s before stimulus
     # onset on non-instruction trials, VIS vs AUD context
     def context_modulation(unit_id):
@@ -475,7 +498,7 @@ def _(np, pl, results_dir, scipy, settings, trials, unit_ids, unit_metrics, unit
     example_units = pl.DataFrame([context_modulation(u) for u in unit_ids]).join(
         unit_metrics.drop("session_id"), on="unit_id", how="left", maintain_order="left"
     )
-    example_units.write_csv(results_dir / "example-units.csv")
+    example_units.pipe(write_csv, results_dir / "example-units.csv")
     example_units
     return (example_units,)
 

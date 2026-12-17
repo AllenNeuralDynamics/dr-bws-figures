@@ -38,6 +38,12 @@ def _():
     matplotlib.style.use("default")
 
     plt.rcParams["font.family"] = "Arial"
+
+    # deterministic SVG output (element ids and metadata date), to avoid spurious diffs
+    plt.rcParams["svg.hashsalt"] = "dr-bws-figures"
+    import os as _os
+
+    _os.environ["SOURCE_DATE_EPOCH"] = "0"
     plt.rcParams["font.size"] = 8
     plt.rcParams["pdf.fonttype"] = 42
 
@@ -67,6 +73,23 @@ def _():
 
 
 @app.cell
+def _(pl):
+    def write_csv(df: pl.DataFrame, path) -> None:
+        """Write a CSV with floats rounded to 4 decimal places (4 significant figures for
+        values < 0.001, e.g. p-values), so re-running doesn't produce spurious diffs."""
+        df.with_columns(
+            pl.when(pl.col(c).abs() < 1e-3)
+            .then(pl.col(c).round_sig_figs(4))
+            .otherwise(pl.col(c).round(4))
+            .alias(c)
+            for c, dtype in df.schema.items()
+            if dtype.is_float()
+        ).write_csv(path)
+
+    return (write_csv,)
+
+
+@app.cell
 def _(get_lf, get_session_ids_from_github, pl):
     sessions = (
         get_lf("session")
@@ -80,7 +103,7 @@ def _(get_lf, get_session_ids_from_github, pl):
 
 
 @app.cell
-def _(get_lf, pl, results_dir, sessions):
+def _(get_lf, pl, results_dir, sessions, write_csv):
     target_response_rate = (
         get_lf("performance")
         .join(sessions.lazy(), on="session_id", how="inner")
@@ -105,13 +128,13 @@ def _(get_lf, pl, results_dir, sessions):
         .sort("session_id", "is_first_block_aud", "block_index", "rewarded_modality", "target")
         .collect()
     )
-    target_response_rate.write_csv(results_dir / "block_perf.csv")
+    target_response_rate.pipe(write_csv, results_dir / "block_perf.csv")
     target_response_rate
     return (target_response_rate,)
 
 
 @app.cell
-def _(pl, results_dir, target_response_rate):
+def _(pl, results_dir, target_response_rate, write_csv):
     target_response_rate_agg = (
         target_response_rate.group_by(
             "subject_id", "block_index", "rewarded_modality", "target", "is_first_block_aud"
@@ -137,7 +160,7 @@ def _(pl, results_dir, target_response_rate):
         )
         .sort("is_first_block_aud", "block_index", "rewarded_modality", "target")
     )
-    target_response_rate_agg.write_csv(results_dir / "block_perf_agg.csv")
+    target_response_rate_agg.pipe(write_csv, results_dir / "block_perf_agg.csv")
     target_response_rate_agg
     return (target_response_rate_agg,)
 
@@ -274,6 +297,7 @@ def _(
     stimulus_labels,
     subject_traces,
     target_response_rate,
+    write_csv,
 ):
     _targets = ["vis", "aud"]
 
@@ -378,7 +402,7 @@ def _(
         pl.lit(
             target_response_rate.filter(pl.col("is_first_block_aud") == first_block_aud)["session_id"].n_unique()
         ).alias("n_sessions_total")
-    ).sort("target", "block_index").write_csv(results_dir / "response-probability-stats.csv")
+    ).sort("target", "block_index").pipe(write_csv, results_dir / "response-probability-stats.csv")
     _fig.savefig(results_dir / "response-probability.svg")
     _fig.savefig(results_dir / "response-probability.png", transparent=True, dpi=450)
     _fig
@@ -618,7 +642,7 @@ def _():
 
 
 @app.cell
-def _(get_lf, n_days, pathlib, pl, results_dir):
+def _(get_lf, n_days, pathlib, pl, results_dir, write_csv):
     # Early-training population: the standard (brainwide) mice during their first
     # `n_days` days of stage 5, when they were first exposed to context switches.
     # Only mice with brainwide sessions in the datacube are eligible.
@@ -727,12 +751,12 @@ def _(get_lf, n_days, pathlib, pl, results_dir):
         "brainwide-early-stage5-behavior-filter": early_sessions.filter("passes_behavior_filter"),
     }.items():
         (results_dir / _folder).mkdir(exist_ok=True)
-        _df.write_csv(results_dir / _folder / "sessions.csv")
+        _df.pipe(write_csv, results_dir / _folder / "sessions.csv")
     return early_behavior_pass_session_ids, early_performance, early_sessions, early_trials
 
 
 @app.cell
-def _(get_lf, pl, results_dir):
+def _(get_lf, pl, results_dir, write_csv):
     # All brainwide (expert) sessions with the same behavior filter as the context-naive and
     # early stage 5 populations (at least 4 engaged blocks), instead of the stricter d' filter
     # used for the main figures.
@@ -752,12 +776,12 @@ def _(get_lf, pl, results_dir):
     (results_dir / "brainwide-naive-behavior-filter").mkdir(exist_ok=True)
     _brainwide_sessions.filter(pl.col("session_id").is_in(brainwide_naive_filter_session_ids.implode())).sort(
         "subject_id", "session_id"
-    ).write_csv(results_dir / "brainwide-naive-behavior-filter" / "sessions.csv")
+    ).pipe(write_csv, results_dir / "brainwide-naive-behavior-filter" / "sessions.csv")
     return (brainwide_naive_filter_session_ids,)
 
 
 @app.cell
-def _(get_lf, n_days, pl, results_dir):
+def _(get_lf, n_days, pl, results_dir, write_csv):
     # Context-naive mice were recorded from their first day of context switching. The recording
     # day is only stored in the NWB session description, e.g. "ecephys session (day 1) ...".
     # Select by day rather than by session order, since some days have no session (failed QC
@@ -784,7 +808,7 @@ def _(get_lf, n_days, pl, results_dir):
         "naive-behavior-filter": naive_sessions.filter("passes_behavior_filter"),
     }.items():
         (results_dir / _folder).mkdir(exist_ok=True)
-        _df.write_csv(results_dir / _folder / "sessions.csv")
+        _df.pipe(write_csv, results_dir / _folder / "sessions.csv")
     naive_session_ids = naive_sessions["session_id"]
     naive_behavior_pass_session_ids = naive_sessions.filter("passes_behavior_filter")["session_id"]
     return naive_behavior_pass_session_ids, naive_session_ids
@@ -871,6 +895,7 @@ def _(
     population_response_rate,
     results_dir,
     stimulus_labels,
+    write_csv,
 ):
     # One plot per (modality, first-block context): the modality's target (+) is drawn in
     # its stimulus color, the same modality's non-target (-) in grey.
@@ -958,7 +983,7 @@ def _(
                 _fig.savefig(_out_dir / f"{_stem}.png", transparent=True, dpi=450)
                 plt.close(_fig)
     for _population, _df in pl.concat(_stats).partition_by("population", as_dict=True).items():
-        _df.sort("first_block_modality", "stimulus", "block_index").write_csv(results_dir / _population[0] / "response-probability-stats.csv")
+        _df.sort("first_block_modality", "stimulus", "block_index").pipe(write_csv, results_dir / _population[0] / "response-probability-stats.csv")
     return
 
 
