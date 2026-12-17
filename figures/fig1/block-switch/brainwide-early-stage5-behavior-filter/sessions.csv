@@ -1,0 +1,6 @@
+subject_id,session_id,stage_5_day,start_time,rig_name,task_version,hdf5_path,passes_behavior_filter
+626791,626791_2022-07-13,1,2022-07-13 08:43:53,B4,stage 5 ori tone,s3://aind-scratch-data/dynamic-routing/DynamicRoutingTask/Data/626791/DynamicRouting1_626791_20220713_084353.hdf5,true
+626791,626791_2022-07-14,2,2022-07-14 08:31:12,B4,stage 5 tone ori,s3://aind-scratch-data/dynamic-routing/DynamicRoutingTask/Data/626791/DynamicRouting1_626791_20220714_083112.hdf5,true
+644864,644864_2023-01-20,1,2023-01-20 14:38:26,B4,stage 5 ori AMN moving timeouts,s3://aind-scratch-data/dynamic-routing/DynamicRoutingTask/Data/644864/DynamicRouting1_644864_20230120_143826.hdf5,true
+644864,644864_2023-01-23,2,2023-01-23 13:28:19,B4,stage 5 AMN ori moving timeouts,s3://aind-scratch-data/dynamic-routing/DynamicRoutingTask/Data/644864/DynamicRouting1_644864_20230123_132819.hdf5,true
+644866,644866_2023-01-11,1,2023-01-11 12:46:18,B3,stage 5 ori AMN moving timeouts,s3://aind-scratch-data/dynamic-routing/DynamicRoutingTask/Data/644866/DynamicRouting1_644866_20230111_124618.hdf5,true

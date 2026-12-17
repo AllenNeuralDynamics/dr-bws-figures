@@ -1,0 +1,7 @@
+subject_id,transition,stimulus,n_sessions,n_transitions,last_before,first_after,change
+626791,to_rewarded,rewarded target stim,2,10,0.5,1.0,0.5
+644864,to_rewarded,rewarded target stim,2,10,0.3,1.0,0.7
+644866,to_rewarded,rewarded target stim,1,5,0.6,1.0,0.4
+626791,to_unrewarded,unrewarded target stim,2,10,1.0,0.7,-0.30000000000000004
+644864,to_unrewarded,unrewarded target stim,2,10,1.0,0.7,-0.30000000000000004
+644866,to_unrewarded,unrewarded target stim,1,5,0.8,0.8,0.0

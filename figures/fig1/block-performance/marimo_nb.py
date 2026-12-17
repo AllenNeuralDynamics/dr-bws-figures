@@ -618,9 +618,10 @@ def _():
 
 
 @app.cell
-def _(get_session_ids_from_github, n_days, pathlib, pl, results_dir):
+def _(get_lf, n_days, pathlib, pl, results_dir):
     # Early-training population: the standard (brainwide) mice during their first
     # `n_days` days of stage 5, when they were first exposed to context switches.
+    # Only mice with brainwide sessions in the datacube are eligible.
     # These training sessions have no NWB files and aren't in the datacube, so the
     # trials and performance tables are generated from the raw task hdf5 files on S3
     # with npc_sessions (the same code that generates the NWB tables in the datacube).
@@ -629,6 +630,7 @@ def _(get_session_ids_from_github, n_days, pathlib, pl, results_dir):
 
     import npc_lims
     import npc_sessions
+    from dr_datacube import get_behavior_pass_session_ids
 
     # stage 5 variants that don't follow the standard task:
     excluded_task_versions = "rewardOnly|nogo|noAR"
@@ -639,10 +641,9 @@ def _(get_session_ids_from_github, n_days, pathlib, pl, results_dir):
     )
 
     _subject_ids = sorted(
-        {
-            int(_id.split("_")[0])
-            for _id in get_session_ids_from_github("brainwide", with_behavior_filter=False)
-        }
+        get_lf("session", session_type="brainwide", with_behavior_filter=False)
+        .select(pl.col("subject_id").cast(pl.Int64).unique())
+        .collect()["subject_id"]
     )
     _training_db = npc_lims.get_sessions_from_training_db()
     _rows = []
@@ -713,9 +714,20 @@ def _(get_session_ids_from_github, n_days, pathlib, pl, results_dir):
     early_trials = pl.concat([_t for _t, _ in _tables], how="diagonal_relaxed")
     early_performance = pl.concat([_p for _, _p in _tables], how="diagonal_relaxed")
     early_sessions = early_sessions.filter(pl.col("session_id").is_in(early_trials["session_id"].unique().implode()))
-    (results_dir / "brainwide-early-stage5").mkdir(exist_ok=True)
-    early_sessions.sort("subject_id", "stage_5_day").write_csv(results_dir / "brainwide-early-stage5" / "sessions.csv")
-    return early_performance, early_sessions, early_trials
+    # standard brainwide behavior filter, applied to each early session's performance table
+    early_behavior_pass_session_ids = pl.Series(
+        get_behavior_pass_session_ids(early_performance, "brainwide"), dtype=pl.String
+    )
+    early_sessions = early_sessions.with_columns(
+        passes_behavior_filter=pl.col("session_id").is_in(early_behavior_pass_session_ids.implode())
+    ).sort("subject_id", "stage_5_day")
+    for _folder, _df in {
+        "brainwide-early-stage5-no-behavior-filter": early_sessions,
+        "brainwide-early-stage5-behavior-filter": early_sessions.filter("passes_behavior_filter"),
+    }.items():
+        (results_dir / _folder).mkdir(exist_ok=True)
+        _df.write_csv(results_dir / _folder / "sessions.csv")
+    return early_behavior_pass_session_ids, early_performance, early_sessions, early_trials
 
 
 @app.cell
@@ -734,18 +746,36 @@ def _(get_lf, n_days, pl, results_dir):
         .collect()
     )
     assert naive_sessions["day"].null_count() == 0, "failed to parse day from session_description"
-    naive_sessions = naive_sessions.filter(pl.col("day") <= n_days).sort("subject_id", "day")
-    (results_dir / "naive-no-behavior-filter").mkdir(exist_ok=True)
-    naive_sessions.write_csv(results_dir / "naive-no-behavior-filter" / "sessions.csv")
+    # days are selected first, then the behavior filter is applied (failing days aren't replaced)
+    _passing = get_lf("session", session_type="naive", with_behavior_filter=True).select("session_id").collect()
+    naive_sessions = (
+        naive_sessions.filter(pl.col("day") <= n_days)
+        .with_columns(passes_behavior_filter=pl.col("session_id").is_in(_passing["session_id"].implode()))
+        .sort("subject_id", "day")
+    )
+    for _folder, _df in {
+        "naive-no-behavior-filter": naive_sessions,
+        "naive-behavior-filter": naive_sessions.filter("passes_behavior_filter"),
+    }.items():
+        (results_dir / _folder).mkdir(exist_ok=True)
+        _df.write_csv(results_dir / _folder / "sessions.csv")
     naive_session_ids = naive_sessions["session_id"]
-    return (naive_session_ids,)
+    naive_behavior_pass_session_ids = naive_sessions.filter("passes_behavior_filter")["session_id"]
+    return naive_behavior_pass_session_ids, naive_session_ids
 
 
 @app.cell
-def _(early_performance, get_lf, naive_session_ids, pl):
-    # Extra populations without the standard behavior filter:
-    # standard production (brainwide) mice, context-naive mice, and the standard mice
-    # early in training (first stage 5 sessions, from npc_sessions).
+def _(
+    early_behavior_pass_session_ids,
+    early_performance,
+    get_lf,
+    naive_behavior_pass_session_ids,
+    naive_session_ids,
+    pl,
+):
+    # Extra populations: standard production (brainwide) mice without the behavior filter,
+    # and, with and without the standard behavior filter: context-naive mice and the standard
+    # mice early in training (first stage 5 days, from npc_sessions).
     # Naive mice are restricted to the same number of days as the early population.
     populations = {
         "brainwide-no-behavior-filter": get_lf(
@@ -755,7 +785,13 @@ def _(early_performance, get_lf, naive_session_ids, pl):
         "naive-no-behavior-filter": get_lf("performance", session_type="naive", with_behavior_filter=False).filter(
             pl.col("session_id").is_in(naive_session_ids.implode())
         ),
-        "brainwide-early-stage5": early_performance.lazy(),
+        "naive-behavior-filter": get_lf("performance", session_type="naive", with_behavior_filter=False).filter(
+            pl.col("session_id").is_in(naive_behavior_pass_session_ids.implode())
+        ),
+        "brainwide-early-stage5-no-behavior-filter": early_performance.lazy(),
+        "brainwide-early-stage5-behavior-filter": early_performance.lazy().filter(
+            pl.col("session_id").is_in(early_behavior_pass_session_ids.implode())
+        ),
     }
     population_response_rate = {}
     for _name, _perf in populations.items():
