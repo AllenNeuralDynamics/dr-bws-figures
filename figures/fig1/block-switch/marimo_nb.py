@@ -799,7 +799,7 @@ def _(get_lf, n_days, pathlib, pl, results_dir, write_csv):
     ).sort("subject_id", "stage_5_day")
     for _folder, _df in {
         "brainwide-early-stage5-no-behavior-filter": early_sessions,
-        "brainwide-early-stage5-behavior-filter": early_sessions.filter("passes_behavior_filter"),
+        "brainwide-early-stage5-naive-behavior-filter": early_sessions.filter("passes_behavior_filter"),
     }.items():
         (results_dir / _folder).mkdir(exist_ok=True)
         _df.pipe(write_csv, results_dir / _folder / "sessions.csv")
@@ -884,7 +884,7 @@ def _(
 ):
     # Extra populations: standard production (brainwide) mice without the behavior filter or
     # with the (less strict) context-naive behavior filter,
-    # and, with and without the standard behavior filter: context-naive mice and the standard
+    # and, with and without the context-naive behavior filter: context-naive mice and the standard
     # mice early in training (first stage 5 days, from npc_sessions).
     # Naive mice are restricted to the same number of days as the early population.
     for _population, _trials in {
@@ -903,7 +903,7 @@ def _(
             pl.col("session_id").is_in(naive_behavior_pass_session_ids.implode())
         ),
         "brainwide-early-stage5-no-behavior-filter": early_trials.lazy(),
-        "brainwide-early-stage5-behavior-filter": early_trials.lazy().filter(
+        "brainwide-early-stage5-naive-behavior-filter": early_trials.lazy().filter(
             pl.col("session_id").is_in(early_behavior_pass_session_ids.implode())
         ),
     }.items():
